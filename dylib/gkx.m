@@ -20,7 +20,7 @@
 #define GXK_LOG(fmt, ...) NSLog(@"[GXK] " fmt, ##__VA_ARGS__)
 #define GXK_ACTION_TAG 0x47584B41  // 'GXKA'
 
-static NSString *const GXKGroup = @"group.zunbengege.top";
+static NSString *const GXKGroup = @"group.3ea9199fd34d0f2d.1";
 static NSString *const GXKEmojiKeyID = @"key_pos_9keys_emoji";
 // 齿轮键（切语言键）：九键左列第 3 格与 26 键右上角键，原包映射表里都是 softkey_globe，
 // 只有图标没有文字标签，所以整块换成「中/英」不会和任何原生文字打架。
