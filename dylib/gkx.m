@@ -3674,6 +3674,66 @@ static void GXKApplyTelemetryBlockIfNeeded(void) {
     GXKDisableClearcutClientEvents();
     blocked = YES;
 }
+#pragma mark - App Group 运行时重定向
+
+static NSString *GXKRedirectAppGroup(NSString *ident) {
+    if (![ident isKindOfClass:[NSString class]]) return ident;
+    if ([ident isEqualToString:@"group.zunbengege.top"] ||
+        [ident hasPrefix:@"group.com.google."]) {
+        return GXKGroup;
+    }
+    return ident;
+}
+
+@interface NSFileManager (GXKAppGroupRedirect)
+- (NSURL *)gxk_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier;
+@end
+
+@implementation NSFileManager (GXKAppGroupRedirect)
+- (NSURL *)gxk_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier {
+    return [self gxk_containerURLForSecurityApplicationGroupIdentifier:GXKRedirectAppGroup(groupIdentifier)];
+}
+@end
+
+@interface NSUserDefaults (GXKAppGroupRedirect)
+- (instancetype)gxk_initWithSuiteName:(NSString *)suitename NS_METHOD_FAMILY(init);
+- (void)gxk_addSuiteNamed:(NSString *)suiteName;
+@end
+
+@implementation NSUserDefaults (GXKAppGroupRedirect)
+- (instancetype)gxk_initWithSuiteName:(NSString *)suitename {
+    return [self gxk_initWithSuiteName:GXKRedirectAppGroup(suitename)];
+}
+- (void)gxk_addSuiteNamed:(NSString *)suiteName {
+    [self gxk_addSuiteNamed:GXKRedirectAppGroup(suiteName)];
+}
+@end
+
+static void GXKInstallAppGroupRedirect(void) {
+    static BOOL installed = NO;
+    if (installed) return;
+    installed = YES;
+
+    Method mContainer = class_getInstanceMethod([NSFileManager class],
+                                                @selector(containerURLForSecurityApplicationGroupIdentifier:));
+    Method mContainerNew = class_getInstanceMethod([NSFileManager class],
+                                                   @selector(gxk_containerURLForSecurityApplicationGroupIdentifier:));
+    if (mContainer && mContainerNew) method_exchangeImplementations(mContainer, mContainerNew);
+
+    Method mSuite = class_getInstanceMethod([NSUserDefaults class],
+                                            @selector(initWithSuiteName:));
+    Method mSuiteNew = class_getInstanceMethod([NSUserDefaults class],
+                                               @selector(gxk_initWithSuiteName:));
+    if (mSuite && mSuiteNew) method_exchangeImplementations(mSuite, mSuiteNew);
+
+    Method mAddSuite = class_getInstanceMethod([NSUserDefaults class],
+                                               @selector(addSuiteNamed:));
+    Method mAddSuiteNew = class_getInstanceMethod([NSUserDefaults class],
+                                                  @selector(gxk_addSuiteNamed:));
+    if (mAddSuite && mAddSuiteNew) method_exchangeImplementations(mAddSuite, mAddSuiteNew);
+
+    GXK_LOG(@"[*] App Group 运行时重定向已启用 -> %@", GXKGroup);
+}
 
 #pragma mark - dylib 构造入口
 
@@ -3681,6 +3741,7 @@ static void GXKApplyTelemetryBlockIfNeeded(void) {
 __attribute__((constructor))
 #endif
 static void gkx_init(void) {
+    GXKInstallAppGroupRedirect()
     GXK_LOG(@"libgkx 初始化注入 (极简万象词库 + 九键重输换行版)...");
 
     Class vcClass = NSClassFromString(@"GKBUIInputViewController") ?: NSClassFromString(@"GKBInputViewControllerBase");
