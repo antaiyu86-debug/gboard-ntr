@@ -3696,7 +3696,7 @@ static NSString *GXKRedirectAppGroup(NSString *ident) {
 @end
 
 @interface NSUserDefaults (GXKAppGroupRedirect)
-- (instancetype)gxk_initWithSuiteName:(NSString *)suitename NS_METHOD_FAMILY(init);
+- (instancetype)gxk_initWithSuiteName:(NSString *)suitename __attribute__((objc_method_family(init)));
 - (void)gxk_addSuiteNamed:(NSString *)suiteName;
 @end
 
@@ -3741,7 +3741,7 @@ static void GXKInstallAppGroupRedirect(void) {
 __attribute__((constructor))
 #endif
 static void gkx_init(void) {
-    GXKInstallAppGroupRedirect()
+    GXKInstallAppGroupRedirect();
     GXK_LOG(@"libgkx 初始化注入 (极简万象词库 + 九键重输换行版)...");
 
     Class vcClass = NSClassFromString(@"GKBUIInputViewController") ?: NSClassFromString(@"GKBInputViewControllerBase");
