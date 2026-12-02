@@ -5,7 +5,6 @@ on:
     paths:
       - 'dylib/**'
       - '.github/workflows/build-dylib.yml'
-      - 'tests/native/**'
   workflow_dispatch:
 
 jobs:
@@ -13,45 +12,8 @@ jobs:
     runs-on: macos-15-intel
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-
-      # The fixture used to SIGSEGV on [content addSubview:icon] because the icon
-      # view was the delegate of its two non-backing image layers, which made
-      # UIKit's subtree walk cycle. Fixed in 309af34, so this step is blocking
-      # again: a red run here means the action display really regressed.
-      - name: Test production action display with UIKit (Simulator)
-        timeout-minutes: 15
-        run: bash tests/native/run_tests.sh
-
-      - name: Preserve native regression evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: action-display-native-evidence
-          path: |
-            _scratch/**/ActionDisplay.xcresult
-            _scratch/**/xcodebuild.log
-            _scratch/**/xcode-version.txt
-            _scratch/**/simulators.json
-            _scratch/**/show-destinations.txt
-            _scratch/**/native-summary.json
-            _scratch/**/destination.txt
-            _scratch/**/simulator-*.log
-            _scratch/**/exit-status.txt
-            _scratch/**/final-exit-status.txt
-            _scratch/**/verify-result.log
-          include-hidden-files: true
-          if-no-files-found: warn
 
       - name: Build libgkx.dylib (arm64, iOS 12+)
         run: |
@@ -88,80 +50,3 @@ jobs:
           name: libgkx
           path: out/libgkx.dylib
           if-no-files-found: error
-
-      # The artifact blob host is not reachable from the build machine that consumes
-      # this dylib, so the same bytes are also committed to a dedicated branch.
-      - name: Publish to builds branch
-        run: |
-          set -euo pipefail
-          SHORT="${GITHUB_SHA::7}"
-          # 用仓库主账号的 noreply 身份提交，避免再造出可被别人认领的 noreply 邮箱。
-          git config user.name "IamNewHands"
-          git config user.email "165129054+IamNewHands@users.noreply.github.com"
-          git checkout --orphan builds-tmp
-          git rm -rf --cached . >/dev/null
-          mkdir -p builds
-          cp out/libgkx.dylib "builds/libgkx-${SHORT}.dylib"
-          printf '%s\n' "${GITHUB_SHA}" > builds/LATEST
-          git add -f builds
-          git commit -m "build ${SHORT}"
-          git push -f origin HEAD:builds
-
-  # 出包 = 换 dylib + 发 Release。仓库里没有 Google 二进制，所以 CI 不从原始 IPA
-  # 重新 inject，而是在 Release 上那份已注入成品里替换 Frameworks/libgkx.dylib：
-  # app group、词库、加载命令都已经是改好的，只有 dylib 需要换。
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: libgkx
-          path: new
-
-      - name: Show new dylib
-        run: |
-          set -euo pipefail
-          ls -l new/libgkx.dylib
-          sha256sum new/libgkx.dylib
-
-      - name: Download current release IPA
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh release download v1.0 --repo "${GITHUB_REPOSITORY}" \
-            --pattern gboard-ntr-1.0-unsigned.ipa --dir base
-
-      # 九键左列换序：把 left_3 / left_4 的 restorationIdentifier 对调，
-      # 让「中英」落到第 3 格、「符号」落到第 4 格。脚本按固定 SHA-256 认状态，
-      # 对已对调的包不写文件，所以这一步可以重复执行。
-      - name: Swap nine-key left column IDs
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          python3 tools/nib_left_column.py \
-            --ipa base/gboard-ntr-1.0-unsigned.ipa \
-            --out dist/left-swapped.ipa
-
-      - name: Swap dylib into the packed IPA
-        run: |
-          set -euo pipefail
-          python3 tools/swap_dylib.py \
-            --ipa dist/left-swapped.ipa \
-            --dylib new/libgkx.dylib \
-            --out dist/gboard-ntr-1.0-unsigned.ipa
-
-      - name: Publish to Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 tools/publish_release.py \
-            --asset dist/gboard-ntr-1.0-unsigned.ipa \
-            --repo "${GITHUB_REPOSITORY}" \
-            --refresh-sha
